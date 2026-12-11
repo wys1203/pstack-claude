@@ -12,7 +12,7 @@ import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
 
-// This tooling is bun-only (import.meta.dir, Bun.spawnSync, bun.lock). Fail with a
+// This tooling is bun-only (import.meta.dir, Bun.spawn, bun.lock). Fail with a
 // clear message instead of an opaque `import.meta.dir is undefined` crash under node.
 if (typeof Bun === "undefined") {
   console.error(
@@ -61,23 +61,28 @@ function cachedCommander(directory: string): CommanderModule | undefined {
   }
 }
 
-function installDependencies(
+async function installDependencies(
   directory: string,
   files: { packageJson: Buffer; lockfile: Buffer }
-): CommanderModule {
+): Promise<CommanderModule> {
   const staging = mkdtempSync(join(directory, "install-"));
   try {
     writeFileSync(join(staging, "package.json"), files.packageJson);
     writeFileSync(join(staging, "bun.lock"), files.lockfile);
-    const result = Bun.spawnSync(
+    const proc = Bun.spawn(
       [process.execPath, "install", "--frozen-lockfile", "--production"],
-      { cwd: staging }
+      { cwd: staging, stdout: "pipe", stderr: "pipe" }
     );
-    if (result.exitCode !== 0) {
-      process.stdout.write(result.stdout);
-      process.stderr.write(result.stderr);
+    const [stdout, stderr, exitCode] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ]);
+    if (exitCode !== 0) {
+      process.stdout.write(stdout);
+      process.stderr.write(stderr);
       throw new Error(
-        `bun install --frozen-lockfile exited with status ${result.exitCode}`
+        `bun install --frozen-lockfile exited with status ${exitCode}`
       );
     }
     // Each ready directory is immutable. A partial eviction can be repaired
@@ -98,7 +103,7 @@ function installDependencies(
   }
 }
 
-export function ensureDependenciesInstalled(): void {
+export async function ensureDependenciesInstalled(): Promise<void> {
   const packageJson = readFileSync(join(import.meta.dir, "package.json"));
   const lockfile = readFileSync(join(import.meta.dir, "bun.lock"));
   const installKey = createHash("sha256")
@@ -110,7 +115,7 @@ export function ensureDependenciesInstalled(): void {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   installedCommander =
     cachedCommander(directory) ??
-    installDependencies(directory, { packageJson, lockfile });
+    await installDependencies(directory, { packageJson, lockfile });
 }
 
 export async function loadCommander(): Promise<CommanderModule> {

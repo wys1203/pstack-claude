@@ -7,7 +7,7 @@ import { checkView } from "./frontends/view.ts";
 import { checkLeanView } from "./lean/frontends/view.ts";
 import { compileLean } from "./lean/pipeline.ts";
 import { extractFacts } from "./lean/run.ts";
-import { compile } from "./pipeline.ts";
+import { buildOutputs } from "./pipeline.ts";
 import { check, messageOf } from "./run.ts";
 
 const [mode, stage, ...rest] = process.argv.slice(2);
@@ -41,7 +41,7 @@ try {
       viewFile ? await import(pathToFileURL(path.resolve(viewFile)).href) : {},
       inspect,
     );
-    const compiled = compile(await check(specFile, configFile), view);
+    const compiled = buildOutputs(await check(specFile, configFile), view);
     exit = compiled.exit;
     fs.mkdirSync(draft);
     for (const [name, parts] of compiled.files) {
